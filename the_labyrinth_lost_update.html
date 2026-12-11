@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Labyrinth - Lost Update</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Courier New', Courier, monospace; }
+        canvas { display: block; }
+        
+        #ui { position: absolute; top: 20px; left: 20px; color: #33ff33; text-shadow: 2px 2px 0px #000; pointer-events: none; z-index: 10; display: none; }
+        #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: rgba(255,255,255,0.5); font-size: 20px; pointer-events: none; z-index: 10; display: none; }
+        #minimap-container { position: absolute; bottom: 20px; right: 20px; width: 150px; height: 150px; border: 2px solid #33ff33; background-color: rgba(0, 20, 0, 0.8); z-index: 10; display: none; }
+        #minimap { width: 100%; height: 100%; }
+        
+        /* UI Screens */
+        .screen { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; color: white; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 20; text-align: center; }
+        #startScreen { background-color: #050505; }
+        #gameOver { display: none; background-color: #8b0000; background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.5) 2px, rgba(0,0,0,0.5) 4px); }
+        #gameWin { display: none; background-color: #004400; background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.5) 2px, rgba(0,0,0,0.5) 4px); color: #33ff33; }
+        
+        /* Note and Computer Popups */
+        #noteScreen { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 400px; max-width: 90vw; background-color: #ddd; color: #000; padding: 20px; font-family: serif; box-shadow: 0 0 20px #fff; z-index: 15; text-align: center; }
+        #logScreen { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 480px; max-width: 92vw; background-color: #071207; color: #33ff33; border: 2px solid #33ff33; padding: 24px; font-family: 'Courier New', monospace; box-shadow: 0 0 25px rgba(51, 255, 51, 0.4); z-index: 25; text-align: left; }
+        #journalScreen { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 560px; max-width: 94vw; max-height: 82vh; overflow-y: auto; background-color: #050d05; color: #33ff33; border: 2px solid #33ff33; padding: 24px; font-family: 'Courier New', monospace; box-shadow: 0 0 30px rgba(0, 0, 0, 0.9); z-index: 26; text-align: left; }
+        .log-entry { border: 1px solid #1f661f; background: rgba(0, 30, 0, 0.5); padding: 12px; margin-bottom: 12px; }
+        .log-entry h4 { margin: 0 0 6px 0; color: #88ff88; }
+        .log-entry p { margin: 0; font-size: 14px; line-height: 1.4; color: #ccffcc; }
+        .term-tab { padding: 8px 14px; font-size: 14px; margin: 4px; }
+        
+        /* Purge Timer Banner */
+        #purgeBanner { display: none; position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(60, 0, 0, 0.85); border: 2px solid #ff3333; color: #ff3333; padding: 10px 24px; font-size: 22px; font-weight: bold; text-shadow: 2px 2px 0 #000; z-index: 12; pointer-events: none; text-align: center; }
+
+        /* Overlays */
+        #staticOverlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; opacity: 0.03; image-rendering: pixelated; display: none; }
+        .scanlines { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%); background-size: 100% 4px; pointer-events: none; z-index: 6; display: none; }
+
+        h1 { font-size: 50px; text-shadow: 4px 4px 0px #000; margin-bottom: 10px; }
+        button { background-color: #000; color: #fff; border: 2px solid #fff; padding: 15px 30px; font-family: 'Courier New', Courier, monospace; font-size: 18px; cursor: pointer; transition: 0.2s; }
+        button:hover { background-color: #fff; color: #000; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <canvas id="staticOverlay" width="256" height="256"></canvas>
+    <div class="scanlines"></div>
+
+    <div id="ui">
+        <h2>RADIO STATION W-L00P</h2>
+        <p>WASD: Move | Mouse: Look | SPACE: Jump | [J]: Logs (<span id="logCountText">0/4</span>)</p>
+        <p id="inventoryText">Inventory: [ Empty ]</p>
+        <p id="objectiveText">Task: Explore the facility.</p>
+    </div>
+    <div id="purgeBanner">
+        SIGNAL PURGE ACTIVE: <span id="purgeTimerText">90.0</span>s<br>
+        <span id="purgeSubText" style="font-size: 13px; color: #ffaaaa;">GRAB DEMAGNETIZER CORE & REACH NORTH ELEVATOR</span>
+    </div>
+    <div id="crosshair">+</div>
+
+    <div id="minimap-container"><canvas id="minimap" width="150" height="150"></canvas></div>
+
+    <div id="noteScreen">
+        <h3>Scribbled Note</h3>
+        <p>"It isn't a ghost. It's a recording. It memorizes our routes. I locked the hammer in the east wing so it can't smash the broadcast console."</p>
+        <button onclick="closeNote()">[ Put Down ]</button>
+    </div>
+
+    <div id="logScreen">
+        <h3 id="logModalTitle" style="margin-top:0; color:#88ff88;">REEL-TO-REEL LOG</h3>
+        <p id="logModalMeta" style="font-size:12px; color:#66aa66; margin-bottom:12px;"></p>
+        <p id="logModalBody" style="line-height:1.5; color:#ddffdd; margin-bottom:20px;"></p>
+        <button onclick="closeLogModal()">[ STORE IN JOURNAL ]</button>
+    </div>
+
+    <div id="journalScreen">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #33ff33; padding-bottom:10px; margin-bottom:15px;">
+            <h3 style="margin:0;">W-L00P RECOVERED ARCHIVES</h3>
+            <button onclick="closeJournal()" style="padding:6px 14px; font-size:14px;">[ X ]</button>
+        </div>
+        <div id="journalList"></div>
+    </div>
+
+    <div id="secretNoteScreen" class="screen" style="display:none; background-color: #111; color: #fff; font-family: 'Courier New', monospace; z-index: 25;">
+        <h3>Crumbled Paper</h3>
+        <p>THE NUMBERS:</p>
+        <h2 style="color: #ff3333;">4 - 8 - 15 - 16 - 23 - 42</h2>
+        <button onclick="closeSecretNote()">[ Put Down ]</button>
+    </div>
+
+    <div id="computerScreen" class="screen" style="display:none; background-color: #001100; color: #33ff33; font-family: 'Courier New', monospace; z-index: 25;">
+        <h3>W-L00P MAIN TERMINAL</h3>
+        <div id="terminalLoginBox">
+            <p>ENTER SYSTEM PASSWORD:</p>
+            <input type="text" id="passwordInput" style="background: #000; color: #33ff33; border: 2px solid #33ff33; padding: 10px; font-size: 24px; text-align: center; margin-bottom: 20px; outline: none; font-family: 'Courier New', monospace;">
+            <br>
+            <button onclick="checkPassword()">[ SUBMIT ]</button>
+            <button onclick="closeComputer()">[ STEP AWAY ]</button>
+            <p id="computerError" style="color: red; display: none; margin-top: 20px; font-weight: bold;">ACCESS DENIED</p>
+        </div>
+        <div id="terminalUnlockedBox" style="display:none; max-width: 620px; width: 92vw;">
+            <p style="color:#88ff88; margin-bottom:10px;">STATUS: MAIN POWER ONLINE // ARCHIVE DATABASE UNLOCKED</p>
+            <div>
+                <button class="term-tab" onclick="showTerminalFile(0)">[ SYS_MEMO_84 ]</button>
+                <button class="term-tab" onclick="showTerminalFile(1)">[ INCIDENT_VANCE ]</button>
+                <button class="term-tab" onclick="showTerminalFile(2)">[ PURGE_PROTOCOL ]</button>
+            </div>
+            <div id="terminalFileOutput" style="border:1px solid #33ff33; background:#000800; padding:16px; margin:14px 0; text-align:left; min-height:110px; line-height:1.45; color:#ccffcc;">
+                Select an archive file above to decrypt station history.
+            </div>
+            <button onclick="closeComputer()">[ STEP AWAY ]</button>
+        </div>
+    </div>
+
+    <div id="startScreen" class="screen">
+        <h1>W-L00P ARCHIVES</h1>
+        <h2>Hint: no hints loser</h2>
+        <p>WARNING: Contains flashing lights and loud static.</p>
+        <button onclick="startGame()">[ INITIALIZE BOOT SEQUENCE ]</button>
+    </div>
+    <div id="gameOver" class="screen">
+        <h1>SIGNAL LOST</h1><p>ARTHUR VANCE CAUGHT YOU IN THE LOOP.</p><button onclick="location.reload()">[ REBOOT ]</button>
+    </div>
+    <div id="gameTimeout" class="screen" style="display:none; background-color: #4a0000; background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.5) 2px, rgba(0,0,0,0.5) 4px);">
+        <h1>PURGE FAILED</h1><p>THE RELAY SEALED. YOU ARE TRAPPED IN THE BROADCAST FOREVER.</p><button onclick="location.reload()">[ REBOOT ]</button>
+    </div>
+    <div id="gameWin" class="screen">
+        <h1>SIGNAL PURGED</h1><p>THE MASTER TAPE IS SHATTERED AND THE ROOF RELAY IS CLEAR. YOU ESCAPED W-L00P.</p><button onclick="location.reload()">[ PLAY AGAIN ]</button>
+    </div>
+
+    <script>
+        let isGameActive = false;
+        let isReading = false;
+        let isAtComputer = false;
+        let isJournalOpen = false;
+        let hasHammer = false;
+        let tapeDestroyed = false;
+        let hasDemagnetizer = false;
+        let powerRestored = false;
+        let purgeTimeLeft = 90.0;
+        let lastFrameTime = performance.now();
+        let anomalyActive = false; 
+        let anomalyEnraged = false;
+        let shakeIntensity = 0;
+        let velocityY = 0;          // How fast the player is moving up/down
+        let canJump = true;         // Prevents double-jumping in the air
+        const gravity = -0.008;     // How strong the gravity is
+        const jumpStrength = 0.15;  // How high the jump is
+        const walls = []; 
+        let audioCtx, staticGain, alarmInterval = null;
+
+        function requestPointerLockSafe() {
+            try {
+                if (document.body.requestPointerLock) {
+                    const p = document.body.requestPointerLock();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                }
+            } catch (e) {}
+        }
+
+        function exitPointerLockSafe() {
+            try {
+                if (document.pointerLockElement && document.exitPointerLock) {
+                    document.exitPointerLock();
+                }
+            } catch (e) {}
+        }
+
+        // --- AUDIO SYNTHESIS ---
+        function playMetalSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.3);
+            gainNode.gain.setValueAtTime(0.8, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+            osc.connect(gainNode).connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+        }
+
+        function playPaperSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+            gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            osc.connect(gainNode).connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+        }
+
+        function playAnomalySpawnSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(90, audioCtx.currentTime);
+            osc.frequency.linearRampToValueAtTime(32, audioCtx.currentTime + 0.7);
+            gainNode.gain.setValueAtTime(0.6, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.75);
+            osc.connect(gainNode).connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.75);
+        }
+
+        function playReelChime() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(320, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(480, audioCtx.currentTime + 0.12);
+            gainNode.gain.setValueAtTime(0.4, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.35);
+            osc.connect(gainNode).connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.35);
+        }
+
+        function startPurgeAlarm() {
+            if (alarmInterval) clearInterval(alarmInterval);
+            alarmInterval = setInterval(() => {
+                if (!isGameActive || !audioCtx || isReading || isAtComputer || isJournalOpen) return;
+                const osc = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(340, audioCtx.currentTime + 0.25);
+                gainNode.gain.setValueAtTime(0.22, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.28);
+                osc.connect(gainNode).connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.28);
+            }, 950);
+        }
+
+        function addShake(amount) { shakeIntensity = Math.min(shakeIntensity + amount, 0.7); }
+
+        // 1. Scene Setup
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x010101);
+        scene.fog = new THREE.FogExp2(0x010101, 0.08);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.rotation.order = 'YXZ';
+
+        const renderer = new THREE.WebGLRenderer();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        const flashLight = new THREE.SpotLight(0xffffff, 2.5, 20, Math.PI / 5, 0.8, 1);
+        flashLight.position.set(0, 0, 0); 
+        flashLight.target.position.set(0, 0, -1); 
+        camera.add(flashLight); camera.add(flashLight.target); scene.add(camera);
+        
+        const ambientLight = new THREE.AmbientLight(0x0a0a0a); 
+        scene.add(ambientLight);
+
+        const dustGeo = new THREE.BufferGeometry();
+        const dustCount = 800;
+        const dustPos = new Float32Array(dustCount * 3);
+        for (let i = 0; i < dustCount * 3; i++) dustPos[i] = (Math.random() - 0.5) * 30;
+        dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+        const dustMat = new THREE.PointsMaterial({ color: 0x888888, size: 0.05, transparent: true, opacity: 0.4 });
+        const dust = new THREE.Points(dustGeo, dustMat);
+        scene.add(dust);
+
+        // 2. Maze Layout & Textures
+        const mapSize = 2; 
+
+        const startLight = new THREE.PointLight(0xffddaa, 1, 8); 
+        startLight.position.set(0, 2.5, 0); 
+        scene.add(startLight);
+
+        function createBloodyTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#222222'; ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = '#550000'; 
+            for (let i = 0; i < 15; i++) {
+                ctx.beginPath(); ctx.arc(Math.random() * 256, Math.random() * 256, Math.random() * 15 + 5, 0, Math.PI * 2); ctx.fill();
+                ctx.fillRect(Math.random() * 256, Math.random() * 256, Math.random() * 4 + 1, Math.random() * 60 + 20);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createCeilingTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, 256, 256);
+            ctx.strokeStyle = '#050505'; ctx.lineWidth = 4;
+            for (let i = 0; i <= 256; i += 64) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke(); 
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke(); 
+            }
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            for (let i = 0; i < 300; i++) {
+                ctx.beginPath(); ctx.arc(Math.random() * 256, Math.random() * 256, Math.random() * 4, 0, Math.PI * 2); ctx.fill();
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(25, 25); 
+            return tex;
+        }
+
+        const wallGeo = new THREE.BoxGeometry(mapSize, 3, mapSize);
+        const wallMat = new THREE.MeshPhongMaterial({ color: 0x222222, shininess: 5 });
+        const bloodyWallMat = new THREE.MeshPhongMaterial({ map: createBloodyTexture(), shininess: 2 }); 
+
+        const layout = [
+            [1,1,1,1,1,1,1,1,1,1,4,1,1,1,1,1,1,1,1,1,1], // 4 at (x=10, z=0 => world 0, -20) is the Roof Relay Elevator!
+            [1,0,0,0,3,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,1], // 3 is fake wall, 0s are secret computer room & elevator corridor
+            [1,0,1,1,1,0,0,0,1,0,1,0,1,0,1,0,1,1,1,0,1],
+            [1,0,1,0,0,0,1,0,1,0,0,0,1,0,1,0,0,0,1,0,1],
+            [1,0,1,0,1,1,1,0,1,1,1,1,1,0,1,1,1,0,1,0,1],
+            [1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1],
+            [1,1,1,0,1,0,1,1,1,1,0,1,1,1,1,0,1,0,1,1,1],
+            [1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+            [1,0,1,1,1,1,1,0,1,1,0,1,1,0,1,1,1,1,1,0,1],
+            [1,0,1,0,0,0,0,0,2,0,0,0,2,0,0,0,0,0,1,0,1], 
+            [1,0,1,0,1,1,1,0,2,0,0,0,2,0,1,1,1,0,1,0,1], 
+            [1,0,1,0,0,0,1,0,2,0,0,0,2,0,1,0,0,0,1,0,1],
+            [1,0,1,1,1,0,1,0,1,1,0,1,1,0,1,0,1,1,1,0,1],
+            [1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1],
+            [1,1,1,0,1,1,1,1,1,0,1,0,1,1,1,1,1,0,1,1,1],
+            [1,0,0,0,0,0,0,0,1,0,1,0,1,0,0,0,0,0,0,0,1],
+            [1,0,1,1,1,1,1,0,1,0,1,0,1,0,1,1,1,1,1,0,1],
+            [1,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,1],
+            [1,0,1,0,1,0,1,1,1,1,1,1,1,1,1,0,1,0,1,0,1],
+            [1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,3,1,1], // 3 is fake wall 
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1]  // 0 is secret note room
+        ];
+
+        const floorGeo = new THREE.PlaneGeometry(100, 100);
+        const floorMat = new THREE.MeshPhongMaterial({ color: 0x111111, shininess: 2 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        scene.add(floor);
+
+        const ceilingGeo = new THREE.PlaneGeometry(100, 100);
+        const ceilingMat = new THREE.MeshPhongMaterial({ map: createCeilingTexture(), shininess: 1 });
+        const ceiling = new THREE.Mesh(ceilingGeo, ceilingMat);
+        ceiling.rotation.x = Math.PI / 2; 
+        ceiling.position.y = 3; 
+        scene.add(ceiling);
+
+        // Fixed Wall Generation Loop
+        let elevatorDoorMesh = null;
+        let elevatorBeacon = null;
+        for (let z = 0; z < layout.length; z++) {
+            for (let x = 0; x < layout[z].length; x++) {
+                if (layout[z][x] === 1 || layout[z][x] === 2 || layout[z][x] === 3) {
+                    let currentMat = (layout[z][x] === 2) ? bloodyWallMat : wallMat;
+                    let wall = new THREE.Mesh(wallGeo, currentMat);
+                    wall.position.set(x * mapSize - 20, 1.5, z * mapSize - 20);
+                    scene.add(wall); 
+                    
+                    // Add to collision if NOT a fake wall (3)
+                    if (layout[z][x] !== 3) {
+                        walls.push(wall); 
+                    }
+                } else if (layout[z][x] === 4) {
+                    // North Roof Relay Elevator Alcove (world x=0, z=-20)
+                    const frameMat = new THREE.MeshPhongMaterial({ color: 0x333333, shininess: 20 });
+                    const doorMat = new THREE.MeshPhongMaterial({ color: 0x552222, emissive: 0x220000 });
+                    elevatorDoorMesh = new THREE.Mesh(new THREE.BoxGeometry(mapSize, 3, 0.4), doorMat);
+                    elevatorDoorMesh.position.set(x * mapSize - 20, 1.5, z * mapSize - 19.2);
+                    scene.add(elevatorDoorMesh);
+                    walls.push(elevatorDoorMesh); // Locked until Phase 2!
+
+                    const backWall = new THREE.Mesh(wallGeo, frameMat);
+                    backWall.position.set(x * mapSize - 20, 1.5, z * mapSize - 21.5);
+                    scene.add(backWall);
+
+                    elevatorBeacon = new THREE.PointLight(0xff2222, 1.2, 10);
+                    elevatorBeacon.position.set(x * mapSize - 20, 2.5, z * mapSize - 18.5);
+                    scene.add(elevatorBeacon);
+                }
+            }
+        }
+
+        // 3. Objects
+        camera.position.set(0, 1.5, 0); 
+        const note = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        note.rotation.x = -Math.PI / 2; note.position.set(0, 0.01, 2); scene.add(note); 
+
+        const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.2), new THREE.MeshPhongMaterial({ color: 0xaaaaaa }));
+        hammer.position.set(16, 0.5, -18); scene.add(hammer); 
+
+        const tape = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 0.4), new THREE.MeshBasicMaterial({ color: 0x33ff33 }));
+        tape.position.set(-18, 0.5, 18); scene.add(tape); 
+
+        // --- PHASE 2: DEMAGNETIZER CORE (Spawns when Master Tape is smashed) ---
+        const demagCore = new THREE.Group();
+        const coreBody = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.22, 0.45, 12),
+            new THREE.MeshPhongMaterial({ color: 0x22ccff, emissive: 0x0066aa })
+        );
+        const coreLight = new THREE.PointLight(0x22ccff, 1.5, 6);
+        demagCore.add(coreBody);
+        demagCore.add(coreLight);
+        demagCore.position.set(-18, -10, 18);
+        scene.add(demagCore);
+
+        // --- BACKSTORY: 4 COLLECTIBLE REEL-TO-REEL INCIDENT LOGS ---
+        const storyLogs = [
+            {
+                id: 'LOG 01 // 10.31.1984 - 02:14 AM',
+                title: 'BROADCAST SHIFT #409 — ENGINEER ARTHUR VANCE',
+                meta: 'REEL-TO-REEL TAPE #1 // NORTH-WEST SUB-HALL',
+                text: '"Management told us W-L00P was just an automated emergency weather relay. Tonight the VU meters pinned to max on an empty channel. The hum isn\'t coming from the antenna—it\'s resonating inside the concrete walls."',
+                pos: [-12, -14],
+                collected: false,
+                mesh: null
+            },
+            {
+                id: 'LOG 02 // 11.02.1984 - 03:47 AM',
+                title: 'MAGNETIC FEEDBACK MEMO',
+                meta: 'REEL-TO-REEL TAPE #2 // EAST GENERATOR ALCOVE',
+                text: '"We tried cutting the carrier wave, but the master reel in the West Wing kept spinning with zero power. Whatever is on that magnetic ribbon is copying our footsteps, our voices—learning the maze corridor by corridor."',
+                pos: [14, -6],
+                collected: false,
+                mesh: null
+            },
+            {
+                id: 'LOG 03 // 11.03.1984 - 04:11 AM',
+                title: 'LAST RECORDING OF ARTHUR VANCE',
+                meta: 'REEL-TO-REEL TAPE #3 // SOUTH-WEST ARCHIVE',
+                text: '"I grabbed the maintenance sledgehammer to smash the master reel, but the static hit me like a wall of voltage. My body won\'t leave the floor. If you\'re hearing this, don\'t let me catch you—I can\'t stop walking the loop."',
+                pos: [-14, 6],
+                collected: false,
+                mesh: null
+            },
+            {
+                id: 'LOG 04 // EMERGENCY PURGE DIRECTIVE',
+                title: 'PROTOCOL W-L00P-0 // ROOF RELAY ESCAPE',
+                meta: 'INCIDENT CLIPBOARD // SOUTH-EAST CORRIDOR',
+                text: '"Smashing the master tape alone will only enrage the recording. Rip the Demagnetizer Core from the console housing and ride the North Roof Elevator to purge the rooftop antenna within 90 seconds before lockdown seals."',
+                pos: [8, 16],
+                collected: false,
+                mesh: null
+            }
+        ];
+
+        storyLogs.forEach((log) => {
+            const group = new THREE.Group();
+            const base = new THREE.Mesh(
+                new THREE.BoxGeometry(0.45, 0.12, 0.35),
+                new THREE.MeshPhongMaterial({ color: 0x225522, emissive: 0x0a220a })
+            );
+            const reelL = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.11, 0.11, 0.05, 12),
+                new THREE.MeshBasicMaterial({ color: 0x55ff55 })
+            );
+            reelL.position.set(-0.11, 0.08, 0);
+            const reelR = reelL.clone();
+            reelR.position.set(0.11, 0.08, 0);
+            const glow = new THREE.PointLight(0x33ff33, 0.7, 4.5);
+            glow.position.y = 0.4;
+            group.add(base, reelL, reelR, glow);
+            group.position.set(log.pos[0], 0.45, log.pos[1]);
+            scene.add(group);
+            log.mesh = group;
+        });
+
+        const terminalFiles = [
+            "<strong>[SYS_MEMO_84]</strong><br>FACILITY: W-L00P SUB-SURFACE RELAY<br>DIRECTORATE NOTE: Keep the hidden terminal isolated behind false partition B-4. Override code 4-8-15-16-23-42 restores auxiliary fluorescent grid and unlocks archive logs.",
+            "<strong>[INCIDENT_VANCE]</strong><br>PERSONNEL: Vance, Arthur (Senior Audio Tech)<br>STATUS: Presumed absorbed into standing magnetic wave on Nov 3, 1984. Entity exhibits mimicry of patrol routes and extreme hostility when master tape is damaged.",
+            "<strong>[PURGE_PROTOCOL]</strong><br>1. Recover maintenance sledgehammer (East Wing).<br>2. Shatter Master Loop Tape (West Wing).<br>3. Extract Demagnetizer Core & reach North Roof Elevator (0, -20) within 90 seconds."
+        ];
+
+        // --- THE COMPUTER ---
+        const compGeo = new THREE.BoxGeometry(0.8, 0.6, 0.5);
+        const compMat = new THREE.MeshPhongMaterial({ color: 0x444444 });
+        const computer = new THREE.Mesh(compGeo, compMat);
+        computer.position.set(-16, 1.0, -18);
+        scene.add(computer);
+
+        const screenMat = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+        const compScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5), screenMat);
+        compScreen.position.set(0, 0, 0.26); 
+        computer.add(compScreen);
+
+        // --- THE SECRET NOTE ---
+        const secretNote = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ color: 0xddddaa }));
+        secretNote.rotation.x = -Math.PI / 2; 
+        secretNote.position.set(16, 0.01, 20);
+        scene.add(secretNote);
+
+        // --- THE ANOMALY ---
+        const anomaly = new THREE.Group();
+        anomaly.position.set(0, 1.4, -14); 
+        const suitMat = new THREE.MeshPhongMaterial({ color: 0x111111, shininess: 0 });
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.3), suitMat); anomaly.add(torso);
+
+        const staticShader = {
+            uniforms: { time: { value: 0.0 }, enraged: { value: 0.0 } },
+            vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+            fragmentShader: `uniform float time; uniform float enraged; varying vec2 vUv; float random(vec2 st) { return fract(sin(dot(st.xy, vec2(12.9898,78.233))) * 43758.5453123); } void main() { float noise = random(vUv * 10.0 + time); vec3 baseCol = vec3(0.7 + noise * 0.3); vec3 redCol = vec3(0.9 + noise * 0.1, 0.1 * noise, 0.1 * noise); gl_FragColor = vec4(mix(baseCol, redCol, enraged), 1.0); }`
+        };
+        const headMat = new THREE.ShaderMaterial(staticShader);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.4, 0.35), headMat); head.position.y = 0.65; anomaly.add(head);
+
+        const arm1 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.8, 0.15), suitMat); arm1.position.set(-0.4, 0.0, 0); anomaly.add(arm1);
+        const arm2 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.8, 0.15), suitMat); arm2.position.set(0.4, 0.0, 0); anomaly.add(arm2);
+        const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 0.2), suitMat); leg1.position.set(-0.15, -0.9, 0); anomaly.add(leg1);
+        const leg2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.9, 0.2), suitMat); leg2.position.set(0.15, -0.9, 0); anomaly.add(leg2);
+
+        function spawnAnomaly() {
+            if (anomalyActive) return;
+            anomalyActive = true;
+            anomaly.position.set(0, 1.4, -14);
+            scene.add(anomaly);
+            addShake(0.45);
+            canvasStatic.style.opacity = 0.28;
+            playAnomalySpawnSound();
+        }
+
+        function triggerPhaseTwo() {
+            if (tapeDestroyed) return;
+            tapeDestroyed = true;
+            tape.position.y = -10;
+            demagCore.position.set(-18, 0.65, 18);
+
+            // Make sure Anomaly is active and ENRAGED
+            if (!anomalyActive) {
+                anomalyActive = true;
+                scene.add(anomaly);
+            }
+            anomalyEnraged = true;
+            headMat.uniforms.enraged.value = 1.0;
+            // Relocate Vance to mid-maze so the escape sprint is tense and fair
+            anomaly.position.set(0, 1.4, 4);
+
+            // Unlock North Roof Elevator
+            if (elevatorDoorMesh) {
+                const idx = walls.indexOf(elevatorDoorMesh);
+                if (idx !== -1) walls.splice(idx, 1);
+                elevatorDoorMesh.position.y = 4.2; // Slide door up!
+            }
+            if (elevatorBeacon) {
+                elevatorBeacon.color.setHex(0x33ff33);
+                elevatorBeacon.intensity = 3.0;
+            }
+
+            // Emergency lighting & alarm
+            scene.fog.color.setHex(0x220000);
+            scene.background.setHex(0x180000);
+            if (!powerRestored) {
+                ambientLight.color.setHex(0x550505);
+                ambientLight.intensity = 1.6;
+            }
+            document.getElementById('purgeBanner').style.display = 'block';
+            document.getElementById('objectiveText').innerText = "Task: GRAB THE DEMAGNETIZER CORE & ESCAPE NORTH!";
+            addShake(0.7);
+            playMetalSound();
+            startPurgeAlarm();
+        }
+
+        // 4. Controls (FPS Mouse + WASD)
+        const keys = { w: false, a: false, s: false, d: false };
+        let playerAngle = 0; let pitch = 0;
+        let isDraggingLook = false;
+        let lastMouseX = 0, lastMouseY = 0;
+        let konamiIndex = 0; let hasBlaster = false;
+        const konamiSequence = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
+        const projectiles = [];
+
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (keys.hasOwnProperty(key)) keys[key] = true;
+
+            // Jump (preventDefault stops spacebar from triggering focused UI buttons)
+            if (key === ' ') {
+                if (isGameActive && !isReading && !isAtComputer && !isJournalOpen) {
+                    e.preventDefault();
+                    if (canJump) {
+                        velocityY = jumpStrength;
+                        canJump = false;
+                    }
+                }
+            }
+
+            // Toggle Archive Journal with [J]
+            if (key === 'j' && isGameActive && !isReading && !isAtComputer) {
+                if (isJournalOpen) {
+                    window.closeJournal();
+                } else {
+                    window.openJournal();
+                }
+            }
+
+            // Konami Code (works anytime on the page, even before or during gameplay)
+            if (key === konamiSequence[konamiIndex]) {
+                konamiIndex++;
+                if (konamiIndex === konamiSequence.length) {
+                    hasBlaster = true; flashLight.color.setHex(0xff0000);
+                    document.getElementById('objectiveText').innerText = "Task: DEV MODE UNLOCKED. [LEFT CLICK] TO FIRE.";
+                    document.getElementById('crosshair').style.display = 'block';
+                    playMetalSound(); konamiIndex = 0;
+                }
+            } else if (key !== 'shift' && key !== 'control' && key !== 'alt') {
+                konamiIndex = (key === konamiSequence[0]) ? 1 : 0;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            const key = e.key.toLowerCase();
+            if (keys.hasOwnProperty(key)) keys[key] = false;
+        });
+
+        function fireBlaster() {
+            if (!hasBlaster || !isGameActive || isReading || isAtComputer || isJournalOpen) return;
+            const bullet = new THREE.Mesh(
+                new THREE.SphereGeometry(0.18, 8, 8),
+                new THREE.MeshBasicMaterial({ color: 0xff2222 })
+            );
+            const direction = new THREE.Vector3();
+            camera.getWorldDirection(direction);
+            bullet.position.copy(camera.position).addScaledVector(direction, 0.5);
+            bullet.velocity = { x: direction.x * 0.65, y: direction.y * 0.65, z: direction.z * 0.65 };
+            scene.add(bullet);
+            projectiles.push(bullet);
+            playPaperSound();
+            addShake(0.12);
+        }
+
+        document.addEventListener('mousedown', (e) => {
+            if (!isGameActive || isReading || isAtComputer || isJournalOpen) return;
+            if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
+
+            if (e.button === 0) {
+                fireBlaster();
+            }
+
+            requestPointerLockSafe();
+            isDraggingLook = true;
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDraggingLook = false;
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isGameActive || isReading || isAtComputer || isJournalOpen) return;
+            if (document.pointerLockElement === document.body) {
+                playerAngle -= e.movementX * 0.0022;
+                pitch -= e.movementY * 0.0022;
+                pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+                camera.rotation.y = playerAngle;
+                camera.rotation.x = pitch;
+            } else if (isDraggingLook) {
+                const dx = e.clientX - lastMouseX;
+                const dy = e.clientY - lastMouseY;
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+                playerAngle -= dx * 0.004;
+                pitch -= dy * 0.004;
+                pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, pitch));
+                camera.rotation.y = playerAngle;
+                camera.rotation.x = pitch;
+            }
+        });
+
+        // --- UI WINDOW FUNCTIONS ---
+        function updateInventoryText() {
+            const items = [];
+            if (hasHammer) items.push("Sledgehammer");
+            if (hasDemagnetizer) items.push("Demagnetizer Core");
+            document.getElementById('inventoryText').innerText =
+                items.length > 0 ? `Inventory: [ ${items.join(" + ")} ]` : "Inventory: [ Empty ]";
+        }
+
+        window.closeNote = function() {
+            document.getElementById('noteScreen').style.display = 'none';
+            isReading = false; note.position.y = -10;
+            requestPointerLockSafe();
+            if (!hasHammer) document.getElementById('objectiveText').innerText = "Task: Find the hammer in the East Wing.";
+        };
+
+        window.closeLogModal = function() {
+            document.getElementById('logScreen').style.display = 'none';
+            isReading = false;
+            requestPointerLockSafe();
+        };
+
+        window.openJournal = function() {
+            isJournalOpen = true;
+            exitPointerLockSafe();
+            const list = document.getElementById('journalList');
+            const collected = storyLogs.filter(l => l.collected);
+            if (collected.length === 0) {
+                list.innerHTML = "<p style='color:#66aa66;'>No reel-to-reel recordings recovered yet. Search the corridors for glowing green tape decks.</p>";
+            } else {
+                list.innerHTML = collected.map(l => `
+                    <div class="log-entry">
+                        <h4>${l.id} — ${l.title}</h4>
+                        <p style="font-size:11px; color:#66aa66; margin-bottom:6px;">${l.meta}</p>
+                        <p>${l.text}</p>
+                    </div>
+                `).join('');
+            }
+            document.getElementById('journalScreen').style.display = 'block';
+        };
+
+        window.closeJournal = function() {
+            document.getElementById('journalScreen').style.display = 'none';
+            isJournalOpen = false;
+            requestPointerLockSafe();
+        };
+
+        window.closeSecretNote = function() {
+            document.getElementById('secretNoteScreen').style.display = 'none';
+            isReading = false;
+            secretNote.position.y = -10;
+            requestPointerLockSafe();
+        };
+
+        window.closeComputer = function() {
+            document.getElementById('computerScreen').style.display = 'none';
+            isAtComputer = false;
+            camera.position.z += 0.6;
+            requestPointerLockSafe();
+        };
+
+        window.showTerminalFile = function(idx) {
+            playPaperSound();
+            document.getElementById('terminalFileOutput').innerHTML = terminalFiles[idx] || "";
+        };
+
+        window.checkPassword = function() {
+            const rawInput = document.getElementById('passwordInput').value;
+            const cleanInput = rawInput.replace(/[-\s]/g, '');
+
+            if (cleanInput === '4815162342') {
+                powerRestored = true;
+                playMetalSound();
+                document.getElementById('terminalLoginBox').style.display = 'none';
+                document.getElementById('terminalUnlockedBox').style.display = 'block';
+
+                // Restore fluorescent facility lighting
+                ambientLight.color.setHex(0xddffdd);
+                ambientLight.intensity = 2.4;
+                scene.fog.density = 0.012;
+                scene.background = new THREE.Color(0x112211);
+                flashLight.intensity = 0;
+            } else {
+                document.getElementById('computerError').style.display = 'block';
+                addShake(0.1);
+                setTimeout(() => { document.getElementById('computerError').style.display = 'none'; }, 2000);
+            }
+        };
+
+        const ctxMap = document.getElementById('minimap').getContext('2d');
+        const canvasStatic = document.getElementById('staticOverlay');
+        const ctxStatic = canvasStatic.getContext('2d');
+
+        function drawStatic() {
+            const imgData = ctxStatic.createImageData(256, 256);
+            for (let i = 0; i < imgData.data.length; i += 4) {
+                const color = Math.random() * 255;
+                imgData.data[i] = color; imgData.data[i+1] = color; imgData.data[i+2] = color; imgData.data[i+3] = 255;
+            }
+            ctxStatic.putImageData(imgData, 0, 0);
+        }
+
+        window.startGame = function() {
+            document.getElementById('startScreen').style.display = 'none';
+            document.getElementById('ui').style.display = 'block';
+            document.getElementById('minimap-container').style.display = 'block';
+            document.getElementById('staticOverlay').style.display = 'block';
+            document.querySelector('.scanlines').style.display = 'block';
+
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const humOsc = audioCtx.createOscillator(); humOsc.type = 'sine'; humOsc.frequency.value = 45;
+            const humGain = audioCtx.createGain(); humGain.gain.value = 0.6;
+            humOsc.connect(humGain).connect(audioCtx.destination); humOsc.start();
+
+            const noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+            const data = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+            const noise = audioCtx.createBufferSource(); noise.buffer = noiseBuffer; noise.loop = true;
+            staticGain = audioCtx.createGain(); staticGain.gain.value = 0;
+            noise.connect(staticGain).connect(audioCtx.destination); noise.start();
+
+            requestPointerLockSafe();
+            lastFrameTime = performance.now();
+            isGameActive = true; animate();
+        };
+
+        let frameCounter = 0;
+        function animate() {
+            const now = performance.now();
+            const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+            lastFrameTime = now;
+
+            if (!isGameActive || isReading || isAtComputer || isJournalOpen) {
+                requestAnimationFrame(animate);
+                return;
+            }
+            requestAnimationFrame(animate);
+
+            // Phase 2 Signal Purge Countdown
+            if (tapeDestroyed) {
+                purgeTimeLeft -= dt;
+                if (purgeTimeLeft <= 0) {
+                    purgeTimeLeft = 0;
+                    document.getElementById('purgeTimerText').innerText = "0.0";
+                    exitPointerLockSafe();
+                    endGame('gameTimeout');
+                    return;
+                }
+                document.getElementById('purgeTimerText').innerText = purgeTimeLeft.toFixed(1);
+            }
+
+            if (Math.random() < 0.1) startLight.intensity = Math.random() > 0.3 ? Math.random() * 1.5 : 0;
+
+            let moveX = 0, moveZ = 0; const speed = 0.065;
+            if (keys.w) { moveX -= Math.sin(playerAngle) * speed; moveZ -= Math.cos(playerAngle) * speed; }
+            if (keys.s) { moveX += Math.sin(playerAngle) * speed; moveZ += Math.cos(playerAngle) * speed; }
+            if (keys.a) { moveX -= Math.sin(playerAngle + Math.PI / 2) * speed; moveZ -= Math.cos(playerAngle + Math.PI / 2) * speed; }
+            if (keys.d) { moveX += Math.sin(playerAngle + Math.PI / 2) * speed; moveZ += Math.cos(playerAngle + Math.PI / 2) * speed; }
+
+            const nextX = camera.position.x + moveX;
+            const nextZ = camera.position.z + moveZ;
+            let canMoveX = true; let canMoveZ = true;
+            for (let wall of walls) {
+                if (Math.abs(nextX - wall.position.x) < 1.35 && Math.abs(camera.position.z - wall.position.z) < 1.35) canMoveX = false;
+                if (Math.abs(camera.position.x - wall.position.x) < 1.35 && Math.abs(nextZ - wall.position.z) < 1.35) canMoveZ = false;
+            }
+
+            if (canMoveX) camera.position.x = nextX;
+            if (canMoveZ) camera.position.z = nextZ;
+
+            // Jumping and Gravity
+            velocityY += gravity;
+            camera.position.y += velocityY;
+
+            if (camera.position.y <= 1.5) {
+                camera.position.y = 1.5;
+                velocityY = 0;
+                canJump = true;
+            }
+
+            // Camera shake
+            if (shakeIntensity > 0) {
+                camera.position.x += (Math.random() - 0.5) * shakeIntensity;
+                camera.position.y += (Math.random() - 0.5) * shakeIntensity;
+                shakeIntensity *= 0.9;
+                if (shakeIntensity < 0.01) shakeIntensity = 0;
+            }
+
+            // Anomaly AI (BFS maze pathfinding + wall sliding + Enraged Phase 2 speed!)
+            if (anomalyActive) {
+                const distToAnomaly = Math.hypot(
+                    camera.position.x - anomaly.position.x,
+                    camera.position.z - anomaly.position.z
+                );
+
+                // Find next walkable maze waypoint toward player using BFS
+                let targetX = camera.position.x;
+                let targetZ = camera.position.z;
+
+                const startGX = Math.max(0, Math.min(20, Math.round((anomaly.position.x + 20) / mapSize)));
+                const startGZ = Math.max(0, Math.min(20, Math.round((anomaly.position.z + 20) / mapSize)));
+                const goalGX = Math.max(0, Math.min(20, Math.round((camera.position.x + 20) / mapSize)));
+                const goalGZ = Math.max(0, Math.min(20, Math.round((camera.position.z + 20) / mapSize)));
+
+                if (startGX !== goalGX || startGZ !== goalGZ) {
+                    const queue = [[startGX, startGZ]];
+                    const visited = Array.from({ length: 21 }, () => Array(21).fill(false));
+                    const parent = Array.from({ length: 21 }, () => Array(21).fill(null));
+                    visited[startGZ][startGX] = true;
+                    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+                    let found = false;
+
+                    while (queue.length > 0) {
+                        const [cx, cz] = queue.shift();
+                        if (cx === goalGX && cz === goalGZ) {
+                            found = true;
+                            break;
+                        }
+                        for (const [ox, oz] of dirs) {
+                            const nx = cx + ox;
+                            const nz = cz + oz;
+                            if (nx >= 0 && nx < 21 && nz >= 0 && nz < 21 && !visited[nz][nx]) {
+                                const cell = layout[nz][nx];
+                                // Walkable tiles: 0 (corridor), 3 (fake wall), or 4 when unlocked
+                                if (cell === 0 || cell === 3 || (cell === 4 && tapeDestroyed)) {
+                                    visited[nz][nx] = true;
+                                    parent[nz][nx] = [cx, cz];
+                                    queue.push([nx, nz]);
+                                }
+                            }
+                        }
+                    }
+
+                    if (found) {
+                        let curr = [goalGX, goalGZ];
+                        while (parent[curr[1]][curr[0]] &&
+                              (parent[curr[1]][curr[0]][0] !== startGX || parent[curr[1]][curr[0]][1] !== startGZ)) {
+                            curr = parent[curr[1]][curr[0]];
+                        }
+                        targetX = curr[0] * mapSize - 20;
+                        targetZ = curr[1] * mapSize - 20;
+                    }
+                }
+
+                const dx = targetX - anomaly.position.x;
+                const dz = targetZ - anomaly.position.z;
+                const stepDist = Math.hypot(dx, dz);
+
+                if (stepDist > 0.01) {
+                    const chaseSpeed = anomalyEnraged ? 0.044 : 0.028;
+                    const stepX = (dx / stepDist) * chaseSpeed;
+                    const stepZ = (dz / stepDist) * chaseSpeed;
+
+                    const aNextX = anomaly.position.x + stepX;
+                    const aNextZ = anomaly.position.z + stepZ;
+                    let aCanX = true, aCanZ = true;
+                    for (let wall of walls) {
+                        if (Math.abs(aNextX - wall.position.x) < 1.1 && Math.abs(anomaly.position.z - wall.position.z) < 1.1) aCanX = false;
+                        if (Math.abs(anomaly.position.x - wall.position.x) < 1.1 && Math.abs(aNextZ - wall.position.z) < 1.1) aCanZ = false;
+                    }
+                    if (aCanX) anomaly.position.x = aNextX;
+                    if (aCanZ) anomaly.position.z = aNextZ;
+                }
+
+                anomaly.lookAt(camera.position.x, anomaly.position.y, camera.position.z);
+                headMat.uniforms.time.value += 0.1;
+
+                const walkCycle = now * (anomalyEnraged ? 0.009 : 0.005);
+                leg1.rotation.x = Math.sin(walkCycle) * 0.6; leg2.rotation.x = -Math.sin(walkCycle) * 0.6;
+                arm1.rotation.x = -Math.sin(walkCycle) * 0.4; arm2.rotation.x = Math.sin(walkCycle) * 0.4;
+
+                if (distToAnomaly < 15.0) {
+                    const danger = 1 - (distToAnomaly / 15.0);
+                    canvasStatic.style.opacity = 0.03 + (danger * 0.27);
+                    if (staticGain) staticGain.gain.value = danger * 0.15;
+                    if (distToAnomaly < 3.0) addShake(0.02);
+                }
+                if (distToAnomaly < 1.05) {
+                    exitPointerLockSafe();
+                    endGame('gameOver');
+                    return;
+                }
+            }
+
+            frameCounter++; if (frameCounter % 3 === 0) drawStatic();
+
+            // Sledgehammer Pickup
+            if (camera.position.distanceTo(hammer.position) < 1.5 && !hasHammer) {
+                hasHammer = true; hammer.position.y = -10; playMetalSound();
+                updateInventoryText();
+                document.getElementById('objectiveText').innerText = "Task: Destroy the Master Tape in the West Wing!";
+                spawnAnomaly();
+            }
+
+            // Collectible Backstory Reel Logs
+            for (let log of storyLogs) {
+                if (!log.collected && log.mesh && camera.position.distanceTo(log.mesh.position) < 1.4) {
+                    log.collected = true;
+                    log.mesh.position.y = -10;
+                    const count = storyLogs.filter(l => l.collected).length;
+                    document.getElementById('logCountText').innerText = `${count}/4`;
+                    playReelChime();
+                    exitPointerLockSafe();
+                    isReading = true;
+                    document.getElementById('logModalTitle').innerText = `${log.id} — ${log.title}`;
+                    document.getElementById('logModalMeta').innerText = log.meta;
+                    document.getElementById('logModalBody').innerText = log.text;
+                    document.getElementById('logScreen').style.display = 'block';
+                    break;
+                }
+            }
+
+            // Normal Note
+            if (camera.position.distanceTo(note.position) < 1.5 && note.position.y > -1 && !isReading) {
+                isReading = true; playPaperSound();
+                exitPointerLockSafe();
+                document.getElementById('noteScreen').style.display = 'block';
+            }
+
+            // Secret Note Interaction
+            if (camera.position.distanceTo(secretNote.position) < 1.5 && secretNote.position.y > -1 && !isReading) {
+                isReading = true; playPaperSound(); exitPointerLockSafe();
+                document.getElementById('secretNoteScreen').style.display = 'flex';
+            }
+
+            // Computer Interaction
+            if (camera.position.distanceTo(computer.position) < 1.5 && !isAtComputer) {
+                isAtComputer = true; exitPointerLockSafe();
+                document.getElementById('computerScreen').style.display = 'flex';
+                if (!powerRestored) {
+                    document.getElementById('passwordInput').value = '';
+                    document.getElementById('passwordInput').focus();
+                }
+            }
+
+            // Master Tape Interaction (Triggers Phase 2!)
+            if (!tapeDestroyed && camera.position.distanceTo(tape.position) < 1.5) {
+                if (hasHammer) {
+                    triggerPhaseTwo();
+                } else {
+                    document.getElementById('objectiveText').innerText = "Task: I need the Sledgehammer from the East Wing to break this.";
+                }
+            }
+
+            // Phase 2: Demagnetizer Core Pickup
+            if (tapeDestroyed && !hasDemagnetizer && camera.position.distanceTo(demagCore.position) < 1.5) {
+                hasDemagnetizer = true;
+                demagCore.position.y = -10;
+                playMetalSound();
+                updateInventoryText();
+                document.getElementById('purgeSubText').innerText = "CORE SECURED! SPRINT TO THE NORTH ROOF ELEVATOR (0, -20)!";
+                document.getElementById('objectiveText').innerText = "Task: Ride the North Roof Elevator before the timer hits 0!";
+            }
+
+            // Phase 2: North Roof Elevator Escape Check
+            if (tapeDestroyed && camera.position.x > -1.8 && camera.position.x < 1.8 && camera.position.z < -18.5) {
+                if (hasDemagnetizer) {
+                    exitPointerLockSafe();
+                    addShake(0.4);
+                    playMetalSound();
+                    endGame('gameWin');
+                    return;
+                } else {
+                    document.getElementById('objectiveText').innerText = "Task: Go back and grab the Demagnetizer Core first!";
+                }
+            }
+
+            // Projectiles
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                let p = projectiles[i];
+                p.position.x += p.velocity.x; p.position.y += p.velocity.y; p.position.z += p.velocity.z;
+                if (anomalyActive && p.position.distanceTo(anomaly.position) < 1.5) {
+                    addShake(0.5); scene.remove(anomaly); anomalyActive = false; scene.remove(p); projectiles.splice(i, 1);
+                    document.getElementById('objectiveText').innerText = tapeDestroyed
+                        ? "Task: Threat neutralized. Escape via North Roof Elevator!"
+                        : "Task: Threat neutralized. Break the Master Tape.";
+                    flashLight.color.setHex(0xffffff);
+                } else if (p.position.distanceTo(camera.position) > 40) {
+                    scene.remove(p); projectiles.splice(i, 1);
+                }
+            }
+
+            drawMinimap();
+            renderer.render(scene, camera);
+        }
+
+        function drawMinimap() {
+            ctxMap.clearRect(0, 0, 150, 150);
+
+            // Uncollected story logs (cyan dots)
+            storyLogs.forEach(log => {
+                if (!log.collected) {
+                    ctxMap.fillStyle = '#00ffff';
+                    ctxMap.fillRect(73 + log.pos[0] * 2.5, 73 + log.pos[1] * 2.5, 4, 4);
+                }
+            });
+
+            // Phase 2 North Roof Elevator beacon (pulsing green square)
+            if (tapeDestroyed) {
+                ctxMap.fillStyle = '#33ff33';
+                ctxMap.fillRect(71 + 0 * 2.5, 71 + (-20) * 2.5, 8, 8);
+                if (!hasDemagnetizer) {
+                    ctxMap.fillStyle = '#22ccff';
+                    ctxMap.beginPath();
+                    ctxMap.arc(75 + demagCore.position.x * 2.5, 75 + demagCore.position.z * 2.5, 4, 0, Math.PI * 2);
+                    ctxMap.fill();
+                }
+            }
+
+            // Player dot
+            ctxMap.fillStyle = '#33ff33';
+            ctxMap.beginPath();
+            ctxMap.arc(75 + camera.position.x * 2.5, 75 + camera.position.z * 2.5, 4, 0, Math.PI * 2);
+            ctxMap.fill();
+
+            // Anomaly dot
+            if (anomalyActive) {
+                ctxMap.fillStyle = anomalyEnraged ? '#ff00ff' : '#ff0000';
+                ctxMap.beginPath();
+                ctxMap.arc(75 + anomaly.position.x * 2.5, 75 + anomaly.position.z * 2.5, 4.5, 0, Math.PI * 2);
+                ctxMap.fill();
+            }
+        }
+
+        function endGame(id) {
+            isGameActive = false;
+            if (alarmInterval) {
+                clearInterval(alarmInterval);
+                alarmInterval = null;
+            }
+            document.getElementById('purgeBanner').style.display = 'none';
+            document.getElementById(id).style.display = 'flex';
+            if (audioCtx) audioCtx.suspend();
+        }
+    </script>
+</body>
+</html>
